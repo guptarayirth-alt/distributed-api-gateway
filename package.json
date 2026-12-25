@@ -1,0 +1,30 @@
+{
+  "name": "distributed-api-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant API gateway with atomic rate limits in Redis and batched usage metering in PostgreSQL",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "migrate": "node src/migrate.js",
+    "gateway": "node src/index.js",
+    "demo": "node examples/demo.js",
+    "worker": "node src/worker-main.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 test/*.test.js",
+    "lint": "eslint .",
+    "bench:race": "node bench/race.js",
+    "bench:metering": "node bench/metering.js"
+  },
+  "dependencies": {
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "autocannon": "^9.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
+  }
+}
