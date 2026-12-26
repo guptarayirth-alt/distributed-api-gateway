@@ -174,7 +174,7 @@ npm ci && npm test   # needs redis-server and PostgreSQL installed
 | When | What happened |
 | --- | --- |
 | **May to June 2026** | I built the original gateway: Lua rate limits, batched usage counting and shared state |
-| **December 2026** | I rebuilt it from scratch as this repository, with help from Claude, and added failure handling, the automatic tests and the Docker demo |
+| **December 2026** | I rebuilt it from scratch as this repository, and added failure handling, the automatic tests and the Docker demo |
 
 All results on this page were measured on this version.
 
