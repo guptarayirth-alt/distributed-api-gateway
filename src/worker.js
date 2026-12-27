@@ -3,6 +3,7 @@ import { USAGE_STREAM } from './metering.js';
 
 const GROUP = 'usage-writers';
 export const DEAD_STREAM = 'gw:usage:dead';
+const MAX_TIME = Date.UTC(3000, 0, 1);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parse([entryId, fields]) {
@@ -10,8 +11,10 @@ function parse([entryId, fields]) {
     const f = {};
     for (let i = 0; i < fields.length; i += 2) f[fields[i]] = fields[i + 1];
     const rows = JSON.parse(f.rows);
-    const ok = UUID.test(f.id) && Array.isArray(rows) && rows.every((r) => UUID.test(r.t) && typeof r.r === 'string'
-      && Number.isInteger(r.s) && [r.h, r.n, r.b, r.l].every((n) => Number.isFinite(n) && n >= 0));
+    const ok = UUID.test(f.id) && Array.isArray(rows) && rows.every((r) => UUID.test(r.t)
+      && typeof r.r === 'string' && !r.r.includes('\0') && Number.isInteger(r.s) && r.s >= 1 && r.s <= 9
+      && Number.isInteger(r.h) && r.h >= 0 && r.h < MAX_TIME && [r.n, r.b].every((n) => Number.isSafeInteger(n) && n >= 0)
+      && Number.isFinite(r.l) && r.l >= 0);
     return ok ? { entryId, id: f.id, rows } : { entryId, bad: true, fields };
   } catch {
     return { entryId, bad: true, fields: fields || [] };

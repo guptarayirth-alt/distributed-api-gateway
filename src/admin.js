@@ -58,7 +58,7 @@ export function createAdmin({ config, pool, redis, tenants, routes, metrics }) {
       );
       if (!rows[0]) throw new HttpError(404, 'tenant not found');
       const hashes = await keyHashes(id);
-      if (rows[0].active) await tenants.forget(hashes);
+      if (rows[0].active) await tenants.update(hashes, toTenant(rows[0]));
       else await tenants.markRevoked(hashes);
       return [200, toTenant(rows[0])];
     }],
@@ -80,7 +80,8 @@ export function createAdmin({ config, pool, redis, tenants, routes, metrics }) {
     ['GET', /^\/routes$/, async () => [200, (await pool.query('SELECT * FROM routes ORDER BY prefix')).rows]],
     ['PUT', /^\/routes$/, async (_, body) => {
       const { prefix, upstream, stripPrefix = true, timeoutMs = 10000 } = body;
-      need(typeof prefix === 'string' && /^\/([\w.~-]+(\/[\w.~-]+)*)?$/.test(prefix), 'prefix must look like /orders');
+      need(typeof prefix === 'string' && /^\/([\w.~-]+(\/[\w.~-]+)*)?$/.test(prefix)
+        && !prefix.split('/').some((part) => part === '.' || part === '..'), 'prefix must look like /orders');
       let url;
       try { url = new URL(upstream); } catch { /* checked next */ }
       need(url && ['http:', 'https:'].includes(url.protocol), 'upstream must be an http or https URL');
@@ -97,7 +98,7 @@ export function createAdmin({ config, pool, redis, tenants, routes, metrics }) {
     ['GET', new RegExp(`^/tenants/${UUID}/usage$`), async ([id], _, query) => {
       const to = new Date(query.get('to') || Date.now());
       const from = new Date(query.get('from') || to.getTime() - 86400000);
-      need(!Number.isNaN(+from) && !Number.isNaN(+to), 'from and to must be dates');
+      need([from, to].every((d) => d.getUTCFullYear() >= 2000 && d.getUTCFullYear() < 3000), 'from and to must be dates');
       const { rows } = await pool.query(
         `SELECT hour, route, status_class, requests, bytes_out, latency_ms FROM usage_hourly
          WHERE tenant_id = $1 AND hour >= date_trunc('hour', $2::timestamptz) AND hour <= $3 ORDER BY hour, route, status_class`, [id, from, to],
@@ -149,8 +150,10 @@ export function createAdmin({ config, pool, redis, tenants, routes, metrics }) {
 
   return http.createServer((req, res) => {
     handle(req, res).catch((error) => {
-      const status = error.status || (error.code === '23505' ? 409 : 500); // 23505 = already exists
-      const message = error.status ? error.message : status === 409 ? 'already exists' : 'internal error';
+      // PostgreSQL error codes: 23505 = already exists, 22xxx = a value it cannot store, such as a zero character
+      const code = String(error.code);
+      const status = error.status || (code === '23505' ? 409 : /^22...$/.test(code) ? 400 : 500);
+      const message = error.status ? error.message : { 409: 'already exists', 400: 'a value is not valid', 500: 'internal error' }[status];
       if (status === 500) console.error(JSON.stringify({ level: 'error', msg: 'admin', error: error.message }));
       if (res.headersSent) return res.destroy();
       return sendJson(res, status, { error: message });

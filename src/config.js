@@ -41,6 +41,7 @@ export function loadConfig(env = process.env) {
 
     meterFlushMs: number(env, 'METER_FLUSH_MS', 250, { min: 1 }),
     meterMaxRows: number(env, 'METER_MAX_ROWS', 10000, { min: 1 }),
+    meterMaxBacklog: number(env, 'METER_MAX_BACKLOG', 50000, { min: 1 }),
 
     workerBatch: number(env, 'WORKER_BATCH', 100, { min: 1 }),
     workerClaimIdleMs: number(env, 'WORKER_CLAIM_IDLE_MS', 30000, { min: 1 }),

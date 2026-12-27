@@ -91,7 +91,7 @@ test('an unreadable batch is put aside and does not block the queue', async () =
 test('counts wait in memory while Redis is away, and a retry keeps its batch id', async () => {
   const sent = [];
   let down = true;
-  const flaky = { xadd: async (...args) => { sent.push(args[3]); if (down) throw new Error('away'); return redis.xadd(...args); } };
+  const flaky = { xlen: async () => 0, xadd: async (...args) => { sent.push(args[3]); if (down) throw new Error('away'); return redis.xadd(...args); } };
   const m = meter(flaky);
   m.record({ ...one, tenantId });
   await assert.rejects(m.flush());

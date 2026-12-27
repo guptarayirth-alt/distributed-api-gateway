@@ -13,7 +13,7 @@ Port 9000. Send `Authorization: Bearer <ADMIN_TOKEN>` and JSON bodies.
 | `PATCH /tenants/:id` | Change limits, or switch off with `"active": false` | any of `ratePerSec`, `burst`, `dailyQuota`, `active` |
 | `POST /tenants/:id/keys` | Create an API key, shown once | `label` |
 | `DELETE /keys/:id` | Revoke a key | |
-| `PUT /routes` | Add or change a route | `prefix`, `upstream`, `stripPrefix` (true), `timeoutMs` (10000) |
+| `PUT /routes` | Add or change a route | `prefix`, `upstream`, `stripPrefix` (true), `timeoutMs` (10000): longest time without any progress |
 | `GET /routes` | List routes | |
 | `GET /tenants/:id/usage?from=&to=` | Usage per hour, the last 24 hours by default | |
 
@@ -23,12 +23,12 @@ These need no token: `GET /healthz` (running), `GET /readyz` (able to serve) and
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `bad_path` | The path is not valid |
+| 400 | `bad_path`, `bad_request` | The path is not valid |
 | 401 | `missing_key`, `invalid_key` | No key, or a wrong, revoked or switched-off key |
 | 404 | `no_route` | No service is registered for the path |
 | 413 | `body_too_large` | The request is larger than `MAX_BODY_BYTES` |
 | 429 | `rate_limited`, `quota_exceeded` | Over the limit. `retry-after` says how many seconds to wait |
-| 502, 504 | `upstream_unavailable`, `upstream_timeout` | The service is down or too slow |
+| 502, 504 | `upstream_unavailable`, `upstream_invalid`, `upstream_timeout` | The service is down, sends nonsense or is too slow |
 | 503 | `limiter_unavailable`, `auth_unavailable` | Redis or PostgreSQL cannot be reached |
 
 Every answer has `x-request-id` and `x-gateway-instance`. Accepted requests also have `x-ratelimit-limit` and
@@ -51,6 +51,7 @@ not counted as usage. They appear in `/metrics`.
 | `ROUTE_REFRESH_MS` | 5000 | How often gateways read the routes |
 | `METER_FLUSH_MS` | 250 | How often usage is sent |
 | `METER_MAX_ROWS` | 10000 | Memory limit for usage that is waiting |
+| `METER_MAX_BACKLOG` | 50000 | Batches in Redis before gateways hold usage back |
 | `MAX_BODY_BYTES` | 10485760 | Largest request body |
 | `TRUST_PROXY` | `false` | Set to `true` only behind a proxy that sets `X-Forwarded-For` |
 | `WORKER_BATCH` | 100 | Batches per database transaction |

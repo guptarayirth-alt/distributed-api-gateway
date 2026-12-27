@@ -53,8 +53,11 @@ export class TenantStore {
     await Promise.all(hashes.map((h) => this.redis.set(cacheKey(h), REVOKED, 'EX', this.ttlSec * 2)));
   }
 
-  /** Makes a changed limit take effect now instead of when the cache expires. */
-  async forget(hashes) {
-    if (hashes.length) await Promise.all(hashes.map((h) => this.redis.del(cacheKey(h))));
+  /**
+   * Makes a changed limit take effect now instead of when the cache expires. Writing the new value is safer than
+   * deleting the old one: a lookup that read the old limit a moment ago would put it back after a delete.
+   */
+  async update(hashes, tenant) {
+    await Promise.all(hashes.map((h) => this.redis.set(cacheKey(h), JSON.stringify(tenant), 'EX', this.ttlSec)));
   }
 }

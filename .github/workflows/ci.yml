@@ -24,6 +24,9 @@ jobs:
       - run: npm test
         env: { TEST_DATABASE_URL: "postgres://postgres:test@127.0.0.1:5432/postgres" }
       - run: npm run bench:race
+      - name: Chaos test, 30 seconds
+        run: node bench/chaos.js 30
+        env: { TEST_DATABASE_URL: "postgres://postgres:test@127.0.0.1:5432/postgres" }
 
   docker:
     runs-on: ubuntu-24.04

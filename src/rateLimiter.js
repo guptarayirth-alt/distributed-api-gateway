@@ -32,7 +32,7 @@ export class LocalRateLimiter {
   take(tenant, cost = 1) {
     const now = this.now();
     const rate = tenant.ratePerSec / this.instances;
-    const burst = Math.floor(tenant.burst / this.instances);
+    const burst = Math.max(1, Math.floor(tenant.burst / this.instances)); // a tiny limit must not become zero
     const bucket = this.buckets.get(tenant.id) || { tokens: burst, ts: now };
     bucket.tokens = Math.min(burst, bucket.tokens + Math.max(0, now - bucket.ts) * rate / 1000);
     bucket.ts = now;

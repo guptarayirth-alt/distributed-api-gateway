@@ -8,7 +8,7 @@ Node.js · Redis (Lua) · PostgreSQL · Docker
 
 By **Rayirth Gupta** ([guptarayirth-alt](https://github.com/guptarayirth-alt))
 
-[The problem](#the-problem) · [How it works](#how-it-works) · [Try it](#try-it) · [Results](#results) · [What happens when things fail](#what-happens-when-things-fail) · [Timeline](#project-timeline)
+[The problem](#the-problem) · [How it works](#how-it-works) · [Try it](#try-it) · [Results](#results) · [What happens when things fail](#what-happens-when-things-fail) · [Testing](#testing) · [Timeline](#project-timeline)
 
 ## The problem
 
@@ -50,6 +50,9 @@ Solid lines happen while the customer waits. Dotted lines happen afterwards.
 3. If the limit is used up, the customer gets `429` and is told how long to wait.
 4. Otherwise the request goes to the right service, and the answer is passed back.
 5. The usage is added to a counter in memory. Four times a second the counters are sent on as one batch.
+
+**New to these technologies?** [docs/technology.md](docs/technology.md) explains Redis, Lua, streams, PostgreSQL, nginx and
+Docker from the beginning, and how each one works here.
 
 ### The three main ideas
 
@@ -128,9 +131,9 @@ The test suite repeats this over HTTP with three separate gateway processes, aga
 
 | Set-up | Average | Median | Slowest 1% |
 | --- | ---: | ---: | ---: |
-| Service without a gateway | 0.7 ms | under 1 ms | 8 ms |
-| Gateway, usage saved during the request | 4.7 ms | 4 ms | 17 ms |
-| **Gateway, usage in batches (this project)** | **2.8 ms** | **2 ms** | **11 ms** |
+| Service without a gateway | 0.5 ms | under 1 ms | 8 ms |
+| Gateway, usage saved during the request | 5.7 ms | 5 ms | 21 ms |
+| **Gateway, usage in batches (this project)** | **3.3 ms** | **3 ms** | **17 ms** |
 
 These numbers come from one run on a small 2-core machine that also ran Redis, PostgreSQL and the load
 generator. Compare the rows with each other; your own numbers will differ.
@@ -144,20 +147,43 @@ Each row is checked by an automatic test.
 | A gateway crashes | The others carry on, and limits are remembered |
 | Redis is down | Your choice. `closed`: refuse requests, so limits are never broken. `local`: each gateway allows its share of the rate from memory |
 | PostgreSQL is down for a while | Usage waits in Redis and is added later |
+| PostgreSQL is down for the gateways | Customers seen in the last 30 seconds are still served. Others get a clear `503` |
+| No worker is running for days | Usage waits in the gateways' memory before Redis can fill up |
+| Redis is frozen and does not answer | Requests get a quick `503` instead of hanging |
 | A worker crashes halfway | Another worker takes over its batches, and nothing is counted twice |
 | A service is slow or down | The customer gets a clear `504` or `502` |
 | A gateway shuts down normally | It finishes its requests and sends its last counts |
 
-There are 39 tests. They use a real Redis, a real PostgreSQL and separate gateway processes.
+## Testing
+
+**62 automatic tests** use a real Redis, a real PostgreSQL and separate gateway processes:
+
+- 6,000 random requests, compared step by step with a second, independent version of the limit rules
+- 8 connections at full speed, which never get more than the limit allows
+- hostile callers: hidden requests, fake headers, contradictory lengths, encoded `..`
+- broken services: nonsense answers, stalls, connections that close at the worst moment
+- outages of Redis, PostgreSQL, workers and gateways
 
 ```bash
 npm ci && npm test   # needs redis-server and PostgreSQL installed
 ```
 
+**The chaos test** (`npm run chaos`) kills parts of the system while customers keep calling. In 60 seconds it killed 19 workers,
+replaced 10 gateways and restarted Redis 4 times. Afterwards the books were still exact:
+
+| Check | Expected | Found |
+| --- | ---: | ---: |
+| Usage counted, customer without a limit | 65,806 | 65,806 |
+| Usage counted, customer with a limit | 2,426 | 2,426 |
+| Requests allowed by the limit | at most 2,620 | 2,426 |
+
+**Long run:** 1.37 million requests in 160 seconds through one gateway, with no failures. Memory stayed at about 122 MB.
+
 ## Security
 
 - Only a hash of each API key is stored. The key is shown once.
-- Services never see the customer's key. They get `x-tenant-id`, which customers cannot fake.
+- Services never see the customer's key. They get `x-tenant-id`, which customers cannot fake, also not with look-alike names.
+- A caller cannot hide a second request inside the first (*request smuggling*), or use `..` to leave a route.
 - A revoked key stops working immediately, on every gateway.
 - The admin port is open only to the computer that runs Docker.
 

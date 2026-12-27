@@ -14,8 +14,8 @@ const HOUR = 3600000;
  * If this process is killed, the counts it has not sent yet are lost: normally one flush interval.
  */
 export class UsageMeter {
-  constructor({ redis, flushMs, maxRows, metrics }) {
-    Object.assign(this, { redis, flushMs, maxRows, metrics });
+  constructor({ redis, flushMs, maxRows, maxBacklog = 50000, metrics }) {
+    Object.assign(this, { redis, flushMs, maxRows, maxBacklog, metrics });
     this.rows = new Map();
     this.batch = null; // the batch being sent, kept until Redis accepts it
     this.sending = null;
@@ -51,6 +51,12 @@ export class UsageMeter {
   }
 
   async sendOne() {
+    // If no worker is running, batches would pile up until Redis is full, and then the limits stop working too.
+    // So past a certain length the counts wait here instead, where a thousand requests take no more room than one.
+    if (await this.redis.xlen(USAGE_STREAM) >= this.maxBacklog) {
+      this.metrics?.inc('gateway_usage_backlog_full_total');
+      throw new Error('too many usage batches are waiting: is the worker running?');
+    }
     if (!this.batch) {
       this.batch = { id: randomUUID(), rows: JSON.stringify([...this.rows.values()]) };
       this.rows = new Map();

@@ -21,7 +21,7 @@ export async function startApp(config, overrides = {}) {
   const routes = new RouteTable({ pool, refreshMs: config.routeRefreshMs });
   const proxy = new Proxy({ maxBodyBytes: config.maxBodyBytes });
   const meter = overrides.meter?.({ redis, pool, metrics })
-    || new UsageMeter({ redis, flushMs: config.meterFlushMs, maxRows: config.meterMaxRows, metrics });
+    || new UsageMeter({ redis, flushMs: config.meterFlushMs, maxRows: config.meterMaxRows, maxBacklog: config.meterMaxBacklog, metrics });
 
   await routes.load();
   routes.start();

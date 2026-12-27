@@ -29,9 +29,10 @@ export async function until(check, what = 'condition', ms = 15000) {
   }
 }
 
-export async function startRedis(port) {
+export async function startRedis(port, { dir } = {}) {
   const usePort = port || await freePort();
-  const child = spawn('redis-server', ['--port', String(usePort), '--save', '', '--appendonly', 'no', '--bind', '127.0.0.1'], { stdio: 'ignore' });
+  const child = spawn('redis-server', ['--port', String(usePort), '--save', '', '--bind', '127.0.0.1',
+    ...(dir ? ['--dir', dir, '--appendonly', 'yes', '--appendfsync', 'always'] : ['--appendonly', 'no'])], { stdio: 'ignore' });
   await until(async () => {
     const socket = net.connect(usePort, '127.0.0.1');
     socket.write('PING\r\n');
@@ -41,7 +42,9 @@ export async function startRedis(port) {
   }, 'redis');
   return {
     port: usePort, url: `redis://127.0.0.1:${usePort}`,
-    async stop() { if (child.exitCode === null) { child.kill('SIGKILL'); await once(child, 'exit'); } },
+    freeze() { child.kill('SIGSTOP'); }, // still connected, but it does not answer
+    unfreeze() { child.kill('SIGCONT'); },
+    async stop(signal = 'SIGKILL') { if (child.exitCode === null) { child.kill(signal); await once(child, 'exit'); } },
   };
 }
 

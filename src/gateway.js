@@ -11,18 +11,42 @@ export function sendJson(res, status, body, headers = {}) {
 }
 
 function readApiKey(req) {
-  if (req.headers['x-api-key']) return { key: req.headers['x-api-key'], from: 'x-api-key' };
+  if (req.headers['x-api-key']) return req.headers['x-api-key'];
   const match = BEARER_GATEWAY_KEY.exec(req.headers.authorization || '');
-  return match ? { key: match[1], from: 'authorization' } : null;
+  return match ? match[1] : null;
 }
 
 function parseUrl(raw) {
   if (!raw.startsWith('/')) return null;
   try { // the fixed host keeps "//evil.example/x" a path. URL also resolves "/../" and "/%2e%2e/".
-    return new URL(`http://gateway${raw}`);
+    const url = new URL(`http://gateway${raw}`);
+    // "..%2f" stays in the path, and a service that decodes it could climb out of its route
+    const decoded = decodeURIComponent(url.pathname);
+    return /(^|[/\\])\.\.([/\\]|$)|\0/.test(decoded) ? null : url;
   } catch {
     return null;
   }
+}
+
+// Headers that say who the caller is. Only the gateway may set them. Many services treat "_" and "-" as the same.
+const IDENTITY = ['x-tenant-id', 'x-request-id', 'x-api-key'];
+const ADDRESS = ['x-forwarded-for', 'x-real-ip', 'forwarded'];
+
+function forwardHeaders(req, { requestId, tenantId, trustProxy }) {
+  const headers = endToEndHeaders(req.headers);
+  for (const name of Object.keys(headers)) {
+    const plain = name.replaceAll('_', '-');
+    if (IDENTITY.includes(plain) || (ADDRESS.includes(plain) && !trustProxy)) delete headers[name];
+  }
+  if (BEARER_GATEWAY_KEY.test(headers.authorization || '')) delete headers.authorization; // never pass our own keys on
+  delete headers.expect;
+  const client = req.socket.remoteAddress || '';
+  const earlier = trustProxy ? req.headers['x-forwarded-for'] : null;
+  headers['x-forwarded-for'] = earlier ? `${earlier}, ${client}` : client;
+  headers['x-request-id'] = requestId;
+  headers['x-tenant-id'] = tenantId;
+  if (req.headers['transfer-encoding']) headers['transfer-encoding'] = 'chunked';
+  return headers;
 }
 
 function limitHeaders(tenant, d) {
@@ -66,11 +90,11 @@ export function createGateway({ config, tenants, limiter, localLimiter, routes, 
     const url = parseUrl(req.url);
     if (!url) return reject(400, 'bad_path', 'The request path is not valid');
 
-    const credentials = readApiKey(req);
-    if (!credentials) return reject(401, 'missing_key', 'Send your API key in the x-api-key header');
+    const key = readApiKey(req);
+    if (!key) return reject(401, 'missing_key', 'Send your API key in the x-api-key header');
     let tenant;
     try {
-      tenant = await tenants.findByKey(credentials.key);
+      tenant = await tenants.findByKey(key);
     } catch {
       return reject(503, 'auth_unavailable', 'Keys cannot be checked right now', { 'retry-after': 1 });
     }
@@ -92,16 +116,7 @@ export function createGateway({ config, tenants, limiter, localLimiter, routes, 
     }
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
 
-    const forwarded = endToEndHeaders(req.headers);
-    delete forwarded[credentials.from]; // the service never sees the caller's key
-    delete forwarded.expect;
-    const client = req.socket.remoteAddress || '';
-    const earlier = config.trustProxy ? req.headers['x-forwarded-for'] : null;
-    forwarded['x-forwarded-for'] = earlier ? `${earlier}, ${client}` : client;
-    forwarded['x-request-id'] = requestId;
-    forwarded['x-tenant-id'] = tenant.id; // replaces anything the caller sent under this name
-    if (req.headers['transfer-encoding']) forwarded['transfer-encoding'] = 'chunked';
-
+    const forwarded = forwardHeaders(req, { requestId, tenantId: tenant.id, trustProxy: config.trustProxy });
     const { status, bytesOut } = await proxy.forward({ req, res, route, url, headers: forwarded, fail });
     count(status);
     meter.record({ tenantId: tenant.id, route: route.prefix, status, bytesOut, latencyMs: performance.now() - started });
