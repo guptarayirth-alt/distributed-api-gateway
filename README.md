@@ -8,7 +8,16 @@ Node.js · Redis (Lua) · PostgreSQL · Docker
 
 By **Rayirth Gupta** ([guptarayirth-alt](https://github.com/guptarayirth-alt))
 
-[The problem](#the-problem) · [How it works](#how-it-works) · [Try it](#try-it) · [Results](#results) · [What happens when things fail](#what-happens-when-things-fail) · [Testing](#testing) · [Timeline](#project-timeline)
+[At a glance](#at-a-glance) · [The problem](#the-problem) · [How it works](#how-it-works) · [Try it](#try-it) · [Results](#results) · [What happens when things fail](#what-happens-when-things-fail) · [Testing](#testing) · [Timeline](#project-timeline)
+
+## At a glance
+
+| | |
+| --- | --- |
+| **Problem** | Several servers must enforce one limit per customer, without letting extra requests through |
+| **Approach** | Atomic limit checks in a Redis Lua script, batched usage counting, and gateways that keep no important state |
+| **Outcome** | 0 over-admissions in 2,500 concurrent attempts, and exact usage totals through 33 forced crashes and restarts |
+| **Concepts** | Atomicity, concurrency, idempotency, asynchronous processing, fault tolerance, horizontal scaling |
 
 ## The problem
 
@@ -66,6 +75,16 @@ transaction, so a batch that is delivered twice is **counted once**.
 
 **3. Gateways that hold nothing important.** Customers, keys, limits and usage live in Redis and PostgreSQL.
 Any gateway can answer any request, so you can add or remove gateways at any time.
+
+### Key design decisions
+
+| Decision | Alternative | Why |
+| --- | --- | --- |
+| Limits in Redis | In each gateway's memory | Three gateways would allow three times the limit |
+| Token bucket | Fixed time window | A window allows double the limit around each reset |
+| Lua script | Distributed lock | One round trip, and no lock to clean up after a crash |
+| Usage in batches | Write on every request | The customer does not wait for a database write |
+| Repeat a failed GET, never a POST | Repeat both | A repeated POST could charge someone twice |
 
 ## Try it
 
@@ -200,7 +219,7 @@ replaced 10 gateways and restarted Redis 4 times. Afterwards the books were stil
 | When | What happened |
 | --- | --- |
 | **May to June 2026** | I built the original gateway: Lua rate limits, batched usage counting and shared state |
-| **December 2026** | I rebuilt it from scratch as this repository, and added failure handling, the automatic tests and the Docker demo |
+| **December 2026** | Rebuilt as this repository, with failure handling, automatic tests and a Docker demo |
 
 All results on this page were measured on this version.
 
